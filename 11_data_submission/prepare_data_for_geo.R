@@ -1,3 +1,19 @@
+# =============================================================================
+# 11_data_submission/prepare_data_for_geo.R
+# Stage: 11 Data submission -- GEO/SPE export
+# -----------------------------------------------------------------------------
+# PURPOSE : Convert cached FOV/SPE objects to RDS and assemble the metadata table for GEO submission (GSE303070).
+# INPUTS  : cached FOV .qs; GEO metadata CSV
+# OUTPUTS : ./Results_paper/rds_for_submission/*.rds
+# FIGURES : None (GEO GSE303070 deposition).
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -7,16 +23,16 @@ suppressPackageStartupMessages({
 })
 
 # Set a homedir for the analysis so as to not use hard coded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/Functions.R") 
+source(file.path(CODE_ROOT, "R/functions.R")) 
 
 # Make a metadata file for GEO submission (will be copy-pasted as required)
 geo_meta <- read_csv("./Results_paper/Tables/Slide-FOV sample metadata.csv")
 
 # Get a list of all the files
-files <- list.files("/oldvol/apattison/Data/Spatial/raw_to_publish/", recursive = T, full.names = F, pattern = "*.csv.gz")
+files <- list.files("./raw_to_publish/", recursive = T, full.names = F, pattern = "*.csv.gz")
 
 files_slide <- data.frame(file = files)%>%
   mutate(Slide= gsub("\\/.*","", files))%>%
@@ -38,12 +54,11 @@ to_submit <- geo_meta%>%
   mutate(processed_data_file  = paste0(Sample_name, ".rds"))%>%
   mutate(Donor = replace(Donor, Donor == "DonorC", NA))%>%
   left_join(files_slide)%>%
-  write_csv("/oldvol/apattison/Data/Spatial/Results_paper/Tables/GEO_metadata_table.csv")
+  write_csv("./Results_paper/Tables/GEO_metadata_table.csv")
 
 # Read in the qs objects, name them and save them as RDS objects for GEO submission
-qs_files <- list.files("/pvol/shiny_data/cached_fovs_smaller/", recursive = T, pattern = "*.qs", full.names = T)
+qs_files <- list.files(paste0(SHINY_CACHE_DIR, "cached_fovs_smaller/"), recursive = T, pattern = "*.qs", full.names = T)
 
-# test <- qread("/pvol/shiny_data/cached_fovs/10501A_/FOV_1.qs")
 # 
 # test[['fov_all']] <- NULL
 # 
@@ -79,9 +94,19 @@ convert_qs <- function(FOv ,to_submit,qs_files){
   
   qfile <- qread(to_read)
   
-  saveRDS(object = qfile, file = paste0("/oldvol/apattison/Data/Spatial/Results_paper/rds_for_submission/",
+  saveRDS(object = qfile, file = paste0("./Results_paper/rds_for_submission/",
                                line$Sample_name, ".rds"))
   
 }
 
 mclapply(FOVs, convert_qs,to_submit,qs_files, mc.cores = 10)
+
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

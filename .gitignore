@@ -1,0 +1,15 @@
+# Shiny login credentials are kept out of git
+10_shiny_app/credentials.csv
+
+# R / macOS clutter
+.Rhistory
+.RData
+.Rproj.user/
+.DS_Store
+
+# Outputs and local working copies, not code
+Results_paper/
+Supp_tables/
+Results/cross_contrast/
+session_info/
+Archive.zip

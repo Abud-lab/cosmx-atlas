@@ -1,3 +1,20 @@
+# =============================================================================
+# 02_cosmx_qc/02b_sample_slide_silhouette_scores.R
+# Stage: 02 CosMx QC -- per-sample/slide
+# -----------------------------------------------------------------------------
+# PURPOSE : Per-sample/slide silhouette scores; correlate with probe count and tumour differentiation; select low-quality samples to discard (median silhouette < -0.025).
+# INPUTS  : per-sample processed .qs; REF_MMR_ATLAS
+# OUTPUTS : silhouette summaries; representative good/bad sample plots
+# FIGURES : None (sample-level QC). Median silhouette < -0.025 excludes 118N, 280N,
+#           74T, 92T, 137T and 142T (Methods); read by 01a.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -32,16 +49,16 @@ suppressPackageStartupMessages({
 })
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3//functions.R") 
+source(file.path(CODE_ROOT, "R/functions.R")) 
 
 # Set a homedir for the analysis so as to not use hardcoded file paths
-setwd("/homevol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 # Set output folders
 plots <- "./Results_paper/Plots/"
 
 # Load up the MMR atlas as a singleR reference
-mmr_atlas <- qread("/pvol/andrew/reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
 md_old <- read_csv("./raw/md_liam.csv")%>%
   mutate(fov = as.numeric(fov))%>%
@@ -307,3 +324,13 @@ ggplot(data = sil_plot, aes(x = `Surgery date`, y = median_sil, label = Sample, 
 ggplot(data = sil_plot, aes(x = medcount, y = median_sil, label = Sample, colour = Slide))+
   geom_point()+
   geom_text_repel()
+
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

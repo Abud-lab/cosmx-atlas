@@ -1,3 +1,20 @@
+# =============================================================================
+# 02_cosmx_qc/02a_fov_silhouette_scores.R
+# Stage: 02 CosMx QC -- per-FOV
+# -----------------------------------------------------------------------------
+# PURPOSE : Per-FOV single-sample clustering, SingleR annotation and median silhouette score (Stuart et al. method) to assess annotation quality.
+# INPUTS  : per-sample/FOV processed .qs; REF_MMR_ATLAS
+# OUTPUTS : per-FOV processed .qs; silhouette tables/plots
+# FIGURES : None (per-FOV QC). Feeds the sample-level silhouette QC (02b) used to
+#           exclude six samples (Methods).
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -31,16 +48,16 @@ suppressPackageStartupMessages({
 })
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/Functions.R") 
+source(file.path(CODE_ROOT, "R/functions.R")) 
 
 # Set a homedir for the analysis so as to not use hardcoded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 # Set output folders
 plots <- "./Results_paper/Plots/"
 
 # Load up the MMR atlas as a singleR reference
-mmr_atlas <- qread("/oldvol/apattison/Data/Reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
 md_old <- read_csv("./raw/md_liam.csv")%>%
   mutate(fov = as.numeric(fov))%>%
@@ -325,4 +342,14 @@ ggplot(data = all_sil, aes(x = medcount, y = median_sil, colour = Sample, label 
   labs(x = "Median probe count", y = "Median silhouette score", 
        title = "Silhouette score vs median probe count (r = 0.55)")
 
-ggsave("./Results_paper/Plots/Figure S 00.pdf", width = 170, height = 150, units = "mm")
+ggsave("./Results_paper/Plots/QC_FOV_silhouette_scores.pdf", width = 170, height = 150, units = "mm")
+
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

@@ -1,3 +1,21 @@
+# =============================================================================
+# 05_mmr_atlas/05a_tumour_vs_normal_and_qc.R
+# Stage: 05 MMR atlas -- tumour vs normal + QC figures
+# -----------------------------------------------------------------------------
+# PURPOSE : Pseudobulk MMR atlas (Pelka GSE178341) donor-matched tumour vs normal per cell type; limma-voom DE + limma-camera hallmark & foetal/stem GSEA. Correlate CosMx vs MMR atlas. Also clusters/annotates the epithelial subset (writes REF_MMR_EPI).
+# INPUTS  : REF_MMR_ATLAS; REF_GUT_ATLAS; ./Results_paper/.../Pseudobulk_niches_HQ CPMs
+# OUTPUTS : MMR atlas DE tables; REF_MMR_EPI; QC/correlation plots
+# FIGURES : Table S4 (Compiled_toptables_significant_genes.csv). The Pelka epithelial
+#           toptable is read by 04a for Fig 2B-E; writes REF_MMR_EPI. Its own plot
+#           pages are not in the paper.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 library(Seurat)
 library(tidyverse)
 library(qs)
@@ -10,7 +28,6 @@ library(RColorBrewer)
 library(limma)
 library(edgeR)
 library(Glimma)
-library(sccomp)
 library(ComplexHeatmap)
 library(cluster)
 library(factoextra)
@@ -24,13 +41,13 @@ library(gridExtra)
 library(ggrepel)
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/functions.R")
+source(file.path(CODE_ROOT, "R/functions.R"))
 
 # Set a homedir for the analysis so as to no use hardcoded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 # Read in the MMR atlas with logtransformed counts
-mmr_atlas <- qread("/pvol/andrew/reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
 pseudobulk_dir <- "./Results_paper/analyses/MMR_atlas_T_vs_N/"
 
@@ -38,13 +55,13 @@ system(paste0("mkdir -p ", pseudobulk_dir, "/Plots"))
 
 # Find the markers genes for each cell type
 Idents(mmr_atlas) <- mmr_atlas$clMidwayPr
-marks <- FindAllMarkers(mmr_atlas) 
+#marks <- FindAllMarkers(mmr_atlas) 
 
-write_csv(marks, paste0(pseudobulk_dir, "Celltype_markers.csv"))
+#write_csv(marks, paste0(pseudobulk_dir, "Celltype_markers.csv"))
 
-granulo <- FindMarkers(mmr_atlas,ident.1 = "Granulo")%>%
-  rownames_to_column("Gene")%>%
-  write_csv(paste0(pseudobulk_dir, "Celltype_markers.csv"))
+# granulo <- FindMarkers(mmr_atlas,ident.1 = "Granulo")%>%
+#   rownames_to_column("Gene")%>%
+#   write_csv(paste0(pseudobulk_dir, "Celltype_markers.csv"))
 
 # Take a loot at the MMR atlas and see if you can do any better
 # with processing
@@ -120,29 +137,29 @@ ggsave(filename = save, plot = plt, width = 8, height = 5)
 mmr_atlas$type <-mmr_atlas$SPECIMEN_TYPE
 table(mmr_atlas$type)
 
-# Run sccomp with contrasts for tumour vs normal
-sc_result <- mmr_atlas |>
-  sccomp_glm(
-    formula_composition = ~type,
-    .sample = PatientTypeID,
-    .cell_group = Manual_toplevel_pred,
-    bimodal_mean_variability_association = T,
-    cores = 10
-  )
-
-plots <- plot_summary(sc_result)
-
-CT_DA <- plots$boxplot[[1]]
-CT_DA <- CT_DA+
-  blank_theme+
-  labs(title = NULL, shape = "Outlier", fill ='Signif')+
-  theme(legend.key.size = unit(2, 'mm'),
-        axis.text.y =element_text(size=4))
-
-pdf(paste0(pseudobulk_dir, "Plots/sccomp DA boxplot.pdf"),
-    width = 7, height = 4.5)
-CT_DA
-dev.off()
+# # Run sccomp with contrasts for tumour vs normal
+# sc_result <- mmr_atlas |>
+#   sccomp_glm(
+#     formula_composition = ~type,
+#     .sample = PatientTypeID,
+#     .cell_group = Manual_toplevel_pred,
+#     bimodal_mean_variability_association = T,
+#     cores = 10
+#   )
+# 
+# plots <- plot_summary(sc_result)
+# 
+# CT_DA <- plots$boxplot[[1]]
+# CT_DA <- CT_DA+
+#   blank_theme+
+#   labs(title = NULL, shape = "Outlier", fill ='Signif')+
+#   theme(legend.key.size = unit(2, 'mm'),
+#         axis.text.y =element_text(size=4))
+# 
+# pdf(paste0(pseudobulk_dir, "Plots/sccomp DA boxplot.pdf"),
+#     width = 7, height = 4.5)
+# CT_DA
+# dev.off()
 
 # Get the raw counts
 pb_counts <- mmr_atlas@assays$RNA@counts
@@ -203,7 +220,6 @@ bulk_anno <- data.frame(Sample_cell = colnames(bound_counts), check.names = F)%>
 # Make a DGElist
 rnaseq <- DGEList(bound_counts[,bulk_anno$Sample_cell])
 
-
 # Remove weird characters
 rownames(rnaseq) <- gsub("\\+", "_pos_", rownames(rnaseq))
 colnames(rnaseq) <- gsub("\\+", "_pos_", colnames(rnaseq))
@@ -261,13 +277,13 @@ for(celltype in unique(bulk_anno$Manual_toplevel_pred)){
 }
 
 # Normalise and fit linear model
-#fit <- voomLmFit(rnaseq, design = design, plot = T)
-
-# Voom for gsea
-v <- voom(rnaseq, design, plot=TRUE)
-fit <- lmFit(v, design)
+fit <- voomLmFit(rnaseq, 
+                 design = design, 
+                 plot = T,
+                 sample.weights = T)
 
 saveRDS(fit, paste0(pseudobulk_dir, "fit.rds"))
+
 #fit <- readRDS(paste0(pseudobulk_dir, "fit.rds"))
 # Automate a contrast matrix
 # Make sure baseline is the first group
@@ -390,40 +406,56 @@ toptables_signif <- toptables_compiled %>%
   arrange(adj.P.Val)%>%
   write_csv(paste0(pseudobulk_dir, "Compiled_toptables_significant_genes.csv"))
 
-KRT23 <- toptables_compiled%>%
-  filter(SYMBOL == "KRT23")
-
 # Gene set collections
-gsea_gmt_dir <- "/pvol/andrew/reference/msigdb/msigdb_v2023.1.Hs_GMTs/"
-collections <- list.files(gsea_gmt_dir, full.names = T,pattern = "*.symbols.gmt")
-# Keep only some collections
-keep <- c(5,1,20, 28,31,9,16)
-#keep <- c(31)
-collections <- collections[keep]
-# Add on my fetal signature
-collections <- c(collections,"/pvol/andrew/reference/msigdb/msigdb_v2023.1.Hs_GMTs/Fetal_gene_sigs.gmt")
+gsea_gmt_dir <- MSIGDB_DIR
+list.files(gsea_gmt_dir, full.names = T,pattern = "*.symbols.gmt")
+
+collections <- c(file.path(MSIGDB_DIR, "Stem_fetal_gene_sigs.gmt"),
+                 paste0(MSIGDB_DIR, "Gut_cell_atlas_epithelial_adult_cell_types.gmt"),
+                 paste0(MSIGDB_DIR, "/c7.immunesigdb.v2023.1.Hs.symbols.gmt"),
+                 paste0(MSIGDB_DIR, "/h.all.v2023.1.Hs.symbols.gmt"),
+                 paste0(MSIGDB_DIR, "/c5.go.bp.v2023.1.Hs.symbols.gmt"))
 
 # Make a directory
 system(paste0("mkdir -p ", pseudobulk_dir,"gsea/camera/"))
 system(paste0("mkdir -p ", pseudobulk_dir,"gsea/fry/"))
 
-# Run the epi gene set for the epi cells
-all_epi_gene_sets <- "/pvol/andrew/reference/msigdb/msigdb_v2023.1.Hs_GMTs/Gut_cell_atlas_epithelial_cell_types.gmt"
+# Read published oncofetal gene sets
+onf_gs <- read_csv(PUBLISHED_GENE_SETS)
 
-epi_reslt <- run_GSEA(contrast = "T_Epi-N_Epi", collection = all_epi_gene_sets,rnaseq =  rnaseq,v= v, design = design, 
-         cont.matrix,pseudobulk_dir = pseudobulk_dir)
+onf_gs_list <- list(ISC = onf_gs$`Merlos-Suarez ISC`,OnF = onf_gs$`Mzoughi (OnF)`, 
+                    RSC = onf_gs$`Vasquez RSC`, mouse_RSC = toupper(onf_gs$`Mouse REVsc`), 
+                    mouse_ISC = toupper(onf_gs$`Mouse ISC`),Musata_fetal = onf_gs$`Mouse fetal (Musata)`,
+                    Ganesh_trim1 = onf_gs$Ganesh_trim1_vs_trim2)
 
-# Loop over gene sets and run GSEA for each contrast
+# Combine all collections together for correct FDR estimation
+gene_set_list <- list()
 for(collection in collections){
   print(collection)
-
-  mclapply(X = colnames(cont.matrix),run_GSEA, collection, rnaseq, v, design, cont.matrix,pseudobulk_dir = pseudobulk_dir, mc.cores = 7)
-
+  
+  collection_name <- gsub(".Hs.symbols.gmt|.gmt","", basename(collection))
+  
+  gene_set <- GSA.read.gmt(collection)
+  gene_set_formatted <- gene_set$genesets
+  names(gene_set_formatted) <- gene_set$geneset.names
+  
+  gene_set_list <- c(gene_set_list, gene_set_formatted)
+  
 }
+
+gene_set_list <- c(gene_set_list, onf_gs_list)
+
+# Loop over gene sets and run GSEA for each contrast
+indexed <- ids2indices(gene.sets = gene_set_list, identifiers = rownames(rnaseq$counts), remove.empty=TRUE)
+
+mclapply(X = colnames(cont.matrix), run_GSEA_all, v, design, pseudobulk_dir = pseudobulk_dir, 
+         indexed, cont.matrix, mc.cores = 12)
 
 # Save some gene sets to to plot/to use as DE in other datasets
 # Compile the camera results
 all_camera <- list.files(paste0(pseudobulk_dir,"gsea/camera/"), full.names = T)
+
+all_camera <- all_camera[grepl("//T_.*", all_camera)]
 
 clist <- list()
 for(i in 1:length(all_camera)){
@@ -448,7 +480,7 @@ camera_compiled <- bind_rows(clist)%>%
 
 # Make some barcode plots for the top gut cell atlas gene sets
 # Read in the fetal gene set
-collection <- "/pvol/andrew/reference/msigdb/msigdb_v2023.1.Hs_GMTs/Gut_cell_atlas_epithelial_cell_types.gmt"
+collection <- paste0(MSIGDB_DIR, "Gut_cell_atlas_epithelial_cell_types.gmt")
 gene_set <- quiet(GSA.read.gmt(collection))
 gene_set_formatted <- gene_set$genesets
 names(gene_set_formatted) <- gene_set$geneset.names
@@ -456,57 +488,22 @@ indexed <- ids2indices(gene.sets = gene_set_formatted, identifiers = rownames(rn
 
 t_vs_n_epi <- read_csv("./Results_paper/analyses/MMR_atlas_T_vs_N/toptables/T_Epi-N_Epi.csv")
 
-t_vs_n_epi_IBD_stem_ped <- t_vs_n_epi%>%
-  filter(adj.P.Val < 0.05)%>%
-  filter(SYMBOL %in% gene_set_formatted$Pediatric_IBD_Stem_cells_up)
+# T vs N epi volcano plot
+plt <- volcano_plot(t_vs_n_epi, "T vs N Epi MMR atlas")
 
-# Make some barcode plots of some key gene sets
-pdf(paste0(pseudobulk_dir, "Plots/", "T_Epi_Pediatric_IBD_Enterocyte_up.pdf"), width = 7, height = 6)
-barcodeplot(fit.cont$t[,"T_Epi-N_Epi"],
-            index=indexed$Pediatric_IBD_Enterocyte_up,
-            index2 = indexed$Pediatric_IBD_Enterocyte_up,
-            labels = c("Down in tumours","Up in tumours"),
-            main="Pediatric IBD Enterocyte up")
-dev.off()
-
-# Make some barcode plots of some key gene sets
-pdf(paste0(pseudobulk_dir, "Plots/", "Pediatric_IBD_Stem_cells_up.pdf"), width = 7, height = 6)
-barcodeplot(fit.cont$t[,"T_Epi-N_Epi"],
-            index=indexed$Pediatric_IBD_Stem_cells_up,
-            index2 = indexed$Pediatric_IBD_Stem_cells_up,
-            labels = c("Down in tumours","Up in tumours"),
-            main="Pediatric IBD Stem cells up")
-dev.off()
+ggsave(plot = plt, filename = paste0(pseudobulk_dir, "Plots/", "T vs N volcano.pdf"), width = 4, height = 3.5)
 
 # Read in the fetal gene set
-collection <- "/pvol/andrew/reference/msigdb/msigdb_v2023.1.Hs_GMTs/Fetal_gene_sigs.gmt"
+collection <- file.path(MSIGDB_DIR, "Stem_fetal_gene_sigs.gmt")
 gene_set <- quiet(GSA.read.gmt(collection))
 gene_set_formatted <- gene_set$genesets
 names(gene_set_formatted) <- gene_set$geneset.names
 indexed <- ids2indices(gene.sets = gene_set_formatted, identifiers = rownames(rnaseq$counts), remove.empty=TRUE)
 
-# Make some barcode plots of some key gene sets
-pdf(paste0(pseudobulk_dir, "Plots/", "Tumour vs normal epithelial cells fetal genes barcodeplot.pdf"), width = 7, height = 6)
-barcodeplot(fit.cont$t[,"T_Epi-N_Epi"],
-            index=indexed$Second_trim_Enterocyte_vs_Adult_Enterocyte_up,
-            index2 = indexed$Second_trim_Enterocyte_vs_Adult_Enterocyte_down,
-            labels = c("Down in fetal enterocyte","Up in fetal enterocyte"),
-            main="Tumour vs normal epithelial cells")
-dev.off()
-
-# Make some barcode plots of some key gene sets
-pdf(paste0(pseudobulk_dir, "Plots/", "Tumour vs normal epithelial cells fetal genes barcodeplot.pdf"), width = 7, height = 6)
-barcodeplot(fit.cont$t[,"T_Epi-N_Epi"],
-            index=indexed$Second_trim_Enterocyte_vs_Adult_Enterocyte_up,
-            index2 = indexed$Second_trim_Enterocyte_vs_Adult_Enterocyte_down,
-            labels = c("Down in fetal enterocyte","Up in fetal enterocyte"),
-            main="Tumour vs normal epithelial cells")
-dev.off()
-
 pdf(paste0(pseudobulk_dir, "Plots/", "Tumour vs normal epithelial cells stem cell genes barcodeplot.pdf"), width = 7, height = 6)
 barcodeplot(fit.cont$t[,"T_Epi-N_Epi"],
-            index=indexed$Adult_stem_vs_Adult_Enterocyte_up,
-            index2 = indexed$Adult_stem_vs_Adult_Enterocyte_down,
+            index=indexed$Stem_up,
+            index2 = indexed$Stem_down,
             labels = c("Down in stem","Up in stem"),
             main="Tumour vs normal epithelial cells")
 dev.off()
@@ -640,7 +637,7 @@ combined_cxcl <- plot_grid(gb, g2,bottom, nrow = 3,
 
 combined_cxcl
 
-ggsave(plot = combined_cxcl,"./Results_paper/Plots/Figure S granulo.pdf", 
+ggsave(plot = combined_cxcl,"./Results_paper/Plots/Draft_granulocyte_genes.pdf", 
        width = 170, height = 170, units = "mm")
 
 # Plots some CD44 associated genes
@@ -670,7 +667,7 @@ y.grob <- textGrob("Cell type",
 
 combined_key_genes <- grid.arrange(arrangeGrob(combined_key_genes, left = y.grob, bottom = x.grob))
 
-ggsave(plot = combined_key_genes,"./Results_paper/Plots/Figure S17.pdf", 
+ggsave(plot = combined_key_genes,"./Results_paper/Plots/Draft_key_genes.pdf", 
        width = 170, height = 170, units = "mm")
 
 # Compare the MMR gene expression to the CosMx pseudobulk
@@ -798,7 +795,7 @@ express_prop_qc <- plot_grid(prop_mmr_v1,prop_mmr_v2, prop_v1_v2,
                              v1_mmr, v2_mmr,v1_v2,
                              labels = c("a", "b", "c", "d", "e", "f"), label_size = 8, align = "hv")
 
-ggsave(plot = express_prop_qc,"./Results_paper/Plots/Figure S CosMx vs MMR cor.pdf", 
+ggsave(plot = express_prop_qc,"./Results_paper/Plots/QC_CosMx_vs_Pelka_correlation.pdf", 
        width = 170, height = 110, units = "mm")
 
 # Look into the MMR epi cells a bit more
@@ -829,7 +826,7 @@ print(MMR_epi[["MMR_epi"]], dims = 1:5, nfeatures = 5)
 VizDimLoadings(MMR_epi, dims = 1:2, reduction = "pca")
 
 # Load up the gut cell atlas as a reference
-fetal_gut_atlas <- qread("/pvol/andrew/reference/Gut_Atlas_Seurat.qs")
+fetal_gut_atlas <- qread(REF_GUT_ATLAS)
 
 # Find the epithelial cell types
 pred_table <- table(fetal_gut_atlas$Integrated_05, fetal_gut_atlas$category)%>%
@@ -889,7 +886,7 @@ epi_split <- p1+p2+p3+p4
 ggsave(plot = epi_split, filename = "./Results_paper/analyses/MMR_atlas_T_vs_N/Plots/FXYD5_PIGR_epi_split.pdf", width = 170, height = 150, units = "mm")
 
 # Save the annotated object
-qsave(MMR_epi, "/pvol/andrew/reference/GSE178341_Epi_clustered_annotated.qs")
+qsave(MMR_epi, REF_MMR_EPI)
 
 # Look at some individual donors
 donor <- MMR_epi[,grepl("C124",MMR_epi$Sample_name)]
@@ -958,11 +955,11 @@ p1+p2+p3+p4
 
 # Do some ligand receptor filtering 
 # Read all the genes in the CPDB database
-genes <- read_csv("/pvol/andrew/reference/cpdb/v4.1.0/gene_input.csv")%>%
+genes <- read_csv(paste0(CPDB_DIR, "gene_input.csv"))%>%
   dplyr::rename(SYMBOL = hgnc_symbol)%>%
   dplyr::select(SYMBOL, uniprot)
 
-interaction <- read_csv("/pvol/andrew/reference/cpdb/v4.1.0/interaction_input.csv")
+interaction <- read_csv(paste0(CPDB_DIR, "interaction_input.csv"))
 
 # Fibroblast T/N genes
 t_n <- read_csv("./Results_paper/analyses/MMR_atlas_T_vs_N/toptables/T_Fibro-N_Fibro.csv")%>%
@@ -991,4 +988,11 @@ ggsave(plot = plt,filename =  paste0(pseudobulk_dir, "/Plots/ANXA1_violin.pdf"),
 print(plt)
 
 # Save the R session info for methods section
-writeLines(capture.output(sessionInfo()), paste0("./", "Session_info.txt"))
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

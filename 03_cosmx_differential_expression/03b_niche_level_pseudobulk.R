@@ -1,30 +1,48 @@
-library(Seurat)
-library(tidyverse)
-library(qs)
-library(SeuratDisk)
-library(SingleR)
-library(celldex)
-library(ggrastr)
-library(ggridges)
-library(RColorBrewer)
-library(limma)
-library(edgeR)
-library(Glimma)
-library(sccomp)
-library(ComplexHeatmap)
-library(cluster)
-library(factoextra)
-library(Polychrome)
-library(ggrepel)
-library(GSA)
-library(parallel)
-library(cowplot)
+# =============================================================================
+# 03_cosmx_differential_expression/03b_niche_level_pseudobulk.R
+# Stage: 03 CosMx differential expression -- niche level
+# -----------------------------------------------------------------------------
+# PURPOSE : Niche-level pseudobulk DE: each cell type within a niche vs the same cell type across all other niches. Drives LA (TLS) and granulocyte-rich niche characterisation and on-FOV gene/molecule plots.
+# INPUTS  : ./Intermediate/lognorm_merged_integrated_annotated.qs; ./Intermediate/Combined_niche_knn_all.qs; REF_MMR_ATLAS
+# OUTPUTS : niche pseudobulk counts/CPM/fit; niche DE tables; per-FOV gene & niche plots
+# FIGURES : Fig 4A-C (Plots/Figure_4A-C_LA_CD4_T_cells.pdf); Table S7
+#           (Compiled_toptables_significant_genes.csv). gene_fov_finder() picks the
+#           FOVs shown in Figs 4D, 5A, 5D and 6A (images exported from the app).
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
+library(Seurat)   # 5.1.0
+library(tidyverse)   # 2.0.0
+library(qs)   # 0.26.3
+library(SeuratDisk)   # 0.0.0.9021
+library(SingleR)   # 2.6.0
+library(celldex)   # 1.14.0
+library(ggrastr)   # 1.0.2
+library(ggridges)   # 0.5.6
+library(RColorBrewer)   # 1.1-3
+library(limma)   # 3.60.4
+library(edgeR)   # 4.2.1
+library(Glimma)   # 2.14.0
+library(sccomp)   # 2.1.17
+library(ComplexHeatmap)   # 2.20.0
+library(cluster)   # 2.1.6
+library(factoextra)   # 1.0.7
+library(Polychrome)   # 1.5.1
+library(ggrepel)   # 0.9.6
+library(GSA)   # 1.03.3
+library(parallel)   # 4.4.0
+library(cowplot)   # 1.1.3
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/Functions.R")
+source(file.path(CODE_ROOT, "R/functions.R"))
 
 # Set a homedir for the analysis so as to no use hardcoded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 merged.integrated <- qread("./Intermediate/lognorm_merged_integrated_annotated.qs")
 
@@ -34,7 +52,7 @@ donor_fov <- merged.integrated@meta.data%>%
   distinct()%>%
   write_csv("./Results_paper/Tables/Table S1: Donor slide FOV info.csv")
 
-location_files <- list.files("/oldvol/apattison/Data/Spatial/raw/", 
+location_files <- list.files("./raw/", 
                              pattern = "_tx_file.csv$", recursive = T,
                              full.names = T)
 
@@ -43,7 +61,7 @@ nuc_test <-  read_csv(location_files[1])
 head(nuc_test)
 
 test_image <- head(nuc_test)
-  
+
 unique(nuc_test$CellComp)
 niche_matrix <- qread("./Intermediate/Combined_niche_knn_all.qs")
 nm <- niche_matrix[1:19,1:5]
@@ -211,7 +229,7 @@ for(celltype in unique(bulk_anno$Manual_toplevel_pred)){
     filter(Manual_toplevel_pred == celltype)
   
   rseq_filt <- slide_removed[,bulk_filt$Niche_sample_cell]
-
+  
   if(ncol(rseq_filt) <3){
     next
   }
@@ -360,7 +378,7 @@ for(contrast in colnames(cont.matrix)){
     filter(Manual_toplevel_pred == conts)
   
   rnaseq_filt <- rnaseq[,bulk_filt$Niche_sample_cell]
-
+  
   MA_fac <- factor(bulk_filt$Sample_type_cell, levels = unique(bulk_filt$Sample_type_cell))
   
   vol_save <- paste0(pseudobulk_dir, "glimma/volcano/",contrast,"_", "glimma_volcano.html")
@@ -370,8 +388,8 @@ for(contrast in colnames(cont.matrix)){
   
   MA_save <- paste0(pseudobulk_dir, "glimma/MA/",contrast,"_", "glimma_MA.html")
   htmlwidgets::saveWidget(glimmaMA(fit.cont, coef = contrast,main = gsub("_"," ",contrast),
-                                        counts = round(rnaseq_filt$counts),
-                                        dge = rnaseq_filt, groups = MA_fac), MA_save)
+                                   counts = round(rnaseq_filt$counts),
+                                   dge = rnaseq_filt, groups = MA_fac), MA_save)
   
 }
 
@@ -424,16 +442,57 @@ toptables_signif <- bind_rows(tt_list)%>%
   arrange(adj.P.Val)%>%
   write_csv(paste0(pseudobulk_dir, "Compiled_toptables_significant_genes.csv"))
 
+# ---------------------------------------------------------------------------
+# Key granulocyte-response genes in the granulocyte-rich epithelium
+# ---------------------------------------------------------------------------
+# The targeted CosMx panel (961 genes) is too small for reliable set-level
+# enrichment of the atlas Stem/Fetal signatures (each covers <10% of its genes),
+# so the niche granulocyte-response is shown gene-by-gene rather than as FGSEA.
+# Only genes on the V1 panel are used. The innate-inflammation axis is well
+# covered here; the dedifferentiation axis (ASCL2/LGR5/REG3A) is absent from V1
+# and is instead shown in the MMR atlas (05d) and in Xenium (08c, REG3A/REG4).
+key_genes <- c("CXCL8", "CD33")
+key_genes <- key_genes[key_genes %in% rownames(cpm)]
+
+epi_key <- cpm[key_genes, , drop = FALSE] %>%
+  as.data.frame(check.names = FALSE) %>%
+  rownames_to_column("Gene") %>%
+  pivot_longer(-Gene, names_to = "Niche_sample_cell", values_to = "CPM") %>%
+  left_join(bulk_anno, by = "Niche_sample_cell")%>%
+  filter(Manual_toplevel_pred == "Epi") %>%
+  mutate(Niche_group = ifelse(niches == "Granulocyte_rich",
+                              "Granulocyte-rich", "Other niches")) %>%
+  mutate(Niche_group = factor(Niche_group, levels = c("Other niches", "Granulocyte-rich")),
+         Gene = factor(Gene, levels = key_genes))
+
+plt_key <- ggplot(epi_key, aes(x = niches, y = CPM, fill = Niche_group)) +
+  geom_boxplot(outlier.shape = NA, width = 0.6, linewidth = 0.3) +
+  geom_jitter(width = 0.12, height = 0, size = 0.5, alpha = 0.5) +
+  facet_wrap(~Gene, scales = "free_y", nrow = 2) +
+  scale_fill_manual(values = c("Other niches" = "grey80",
+                               "Granulocyte-rich" = "#cc4c02"), guide = "none") +
+  blank_theme +
+  theme(axis.text.x = element_text(angle = 30, vjust = 1, hjust = 1),
+        strip.text = element_text(face = "italic")) +
+  labs(x = NULL, y = expression('log'[2]*' CPM'),
+       title = "Granulocyte-response genes in CosMx epithelium")
+
+plt_key
+
+ggsave(plot = plt_key,
+       filename = paste0(pseudobulk_dir, "Plots/Granulocyte key genes CosMx epithelium.pdf"),
+       width = 130, height = 80, units = "mm")
+
 # Read in the hallmark gene set
 # Gene set collections
-gsea_gmt_dir <- "~/Data/Reference/msigdb/msigdb_v2023.1.Hs_GMTs/"
+gsea_gmt_dir <- MSIGDB_DIR
 collections <- list.files(gsea_gmt_dir, full.names = T,pattern = "*.symbols.gmt")
 # Keep only some collections
 keep <- c(20, 31)
 #keep <- c(31)
 collections <- collections[keep]
 # Add on my fetal signature
-collections <- c(collections,"~/Data/Reference/msigdb/msigdb_v2023.1.Hs_GMTs/Fetal_gene_sigs.gmt")
+collections <- c(collections,file.path(MSIGDB_DIR, "Stem_fetal_gene_sigs.gmt"))
 
 # Make a directory
 system(paste0("mkdir -p ", pseudobulk_dir,"gsea/camera/"))
@@ -489,7 +548,7 @@ granulo_macro_camera <- read_csv(paste0(pseudobulk_dir,"gsea/camera/c5.all.v2023
 
 plt <- gsea_plot (granulo_macro_camera, 20, "Granulo rich macrophage")
 plt
-  
+
 # Make some plots of TLS/neutrophil gene sets
 tls_mast_camera <- read_csv(paste0(pseudobulk_dir,"gsea/camera/c5.all.v2023.1_TLS_Mast.csv"))%>%
   filter(grepl("^GOBP_", `Gene set`))
@@ -533,25 +592,25 @@ bulk_filt <- bulk_anno%>%
   arrange(niches, Sample)
 
 # Get a gene set to plot in the correct order using the batch removed counts
-gene_set_heat <- batch_removed[indexed$GOBP_ANTIGEN_PROCESSING_AND_PRESENTATION_OF_PEPTIDE_ANTIGEN,bulk_filt$Niche_sample_cell]%>%
-  t()%>%
-  scale()%>%
-  t()
-
-ha = HeatmapAnnotation(Niche = bulk_filt$niches,
-  Celltype = bulk_filt$Manual_toplevel_pred,
-                       Sample = bulk_filt$Sample,
-                       Sample_type = bulk_filt$Sample_type,
-                       Slide = bulk_filt$Slide,
-                       col = list(Celltype = mycols,
-                                  Niche = nichecols,
-                         Sample_type = c("T" = "red", "N" = "blue")))
-
-pdf(paste0(pseudobulk_dir, "gsea/DC genes heatmap.pdf"), width = 12, height = 7)
-Heatmap(gene_set_heat, top_annotation = ha, 
-        show_column_names = F, 
-        cluster_columns = F)
-dev.off()
+# gene_set_heat <- batch_removed[indexed$GOBP_ANTIGEN_PROCESSING_AND_PRESENTATION_OF_PEPTIDE_ANTIGEN,bulk_filt$Niche_sample_cell]%>%
+#   t()%>%
+#   scale()%>%
+#   t()
+# 
+# ha = HeatmapAnnotation(Niche = bulk_filt$niches,
+#   Celltype = bulk_filt$Manual_toplevel_pred,
+#                        Sample = bulk_filt$Sample,
+#                        Sample_type = bulk_filt$Sample_type,
+#                        Slide = bulk_filt$Slide,
+#                        col = list(Celltype = mycols,
+#                                   Niche = nichecols,
+#                          Sample_type = c("T" = "red", "N" = "blue")))
+# 
+# pdf(paste0(pseudobulk_dir, "gsea/DC genes heatmap.pdf"), width = 12, height = 7)
+# Heatmap(gene_set_heat, top_annotation = ha, 
+#         show_column_names = F, 
+#         cluster_columns = F)
+# dev.off()
 
 # Do an RLE plot
 # cpm_mat <- edgeR::cpm(rnaseq, log =T)
@@ -563,15 +622,15 @@ unique(bulk_anno$Manual_toplevel_pred)
 # Make a heatmap of the TLS niche
 genes <- c("CCL19", "CCL21", "CCL2", "FGF7", "VCAM1", "ACKR1", "TXK", "CXCL9", "CXCL10")
 
-genes <- genes[genes %in% rownames(batch_removed)]
-
-TLS <- plot_hm(bulk_anno = bulk_anno, celltypes = unique(bulk_anno$Manual_toplevel_pred), 
-               genes = genes,
-               cpm = v$E, nichecols = nichecols)
-
-pdf(paste0(pseudobulk_dir, "Plots/TLS genes heatmap.pdf"), width = 12, height = 5)
-print(TLS)
-dev.off()
+# genes <- genes[genes %in% rownames(batch_removed)]
+# 
+# TLS <- plot_hm(bulk_anno = bulk_anno, celltypes = unique(bulk_anno$Manual_toplevel_pred), 
+#                genes = genes,
+#                cpm = v$E, nichecols = nichecols)
+# 
+# pdf(paste0(pseudobulk_dir, "Plots/TLS genes heatmap.pdf"), width = 12, height = 5)
+# print(TLS)
+# dev.off()
 
 # Plot some B cell TLS genes as a dotplot
 unique(merged.integrated$niches)
@@ -624,23 +683,23 @@ bulk_anno_filt <- bulk_anno%>%
   filter(Manual_toplevel_pred %in% c("TCD4", "TCD8", "Tgd"))
 
 plt <- plot_hm_niches(bulk_anno = bulk_anno_filt, celltypes = unique(bulk_anno$Manual_toplevel_pred), 
-        genes = T_genes,
-        cpm = v$E, nichecols = nichecols_underscore, niches_keep = unique(bulk_anno$niches), 
-        donor_keep = unique(bulk_anno$Donor), cellcols = cell_type_colors)
+                      genes = T_genes,
+                      cpm = v$E, nichecols = nichecols_underscore, niches_keep = unique(bulk_anno$niches), 
+                      donor_keep = unique(bulk_anno$Donor), cellcols = cell_type_colors)
 
 print(plt)
 
 # Read in the MMR atlas and plot some of the DC genes
-mmr_atlas <- qread("/oldvol/apattison/Data/Reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
 # Read in the TLS toptable for fibroblasts
 signif <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/Compiled_toptables_significant_genes.csv")
-macro_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/TLS_Macro.csv")
-mono_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/TLS_Mono.csv")
-endo_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/TLS_Endo.csv")
-fibro_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/TLS_Fibro.csv")
-cd4_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/TLS_TCD4.csv")
-DC_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/TLS_DC.csv")
+macro_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/T_TLS_Macro.csv")
+mono_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/T_TLS_Mono.csv")
+endo_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/T_TLS_Endo.csv")
+fibro_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/T_TLS_Fibro.csv")
+cd4_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/T_TLS_TCD4.csv")
+DC_tls <- read_csv("./Results_paper/analyses/Pseudobulk_niches_HQ/toptables/T_TLS_DC.csv")
 
 DC_tls_signif <- DC_tls%>%
   filter(adj.P.Val < 0.05)
@@ -653,49 +712,42 @@ TLS_cd4_specific <- cd4_tls %>%
 signif_TLS <- signif%>%
   filter(grepl("TLS_", contrast))
 
-p1_a <- volcano_plot(fibro_tls, title = "TLS Fibro", top_n = 10)
-p1_b <- volcano_plot(endo_tls, title = "TLS Endo", top_n = 10)
-p1_c <- volcano_plot(cd4_tls, title = "TLS CD4 T", top_n = 10)
-p1_d <- volcano_plot(DC_tls, title = "TLS DC", top_n = 10)
+topleft <- volcano_plot(cd4_tls, title = "TLS CD4 T", top_n = 10)
 
-topleft <- plot_grid( p1_a, p1_b,p1_c,p1_d,   labels = c("i", "ii", "iii", "iv"), label_size = 8, 
-                        nrow = 2)
+# Tumour only CD4 T cells
+CD4_pelka <- mmr_atlas[,mmr_atlas$clMidwayPr %in% c("TCD4")]
+CD4_pelka <- CD4_pelka[,CD4_pelka$MMRStatus %in% c("MMRd", "MMRp")]
 
-DC <- mmr_atlas[,mmr_atlas$clMidwayPr %in% c("DC","Fibro", "Endo", "TCD4")]
+genes <- c("IL7R","CCR7", "SELL", "CCL19", "TXK")
 
-DC <- DC[,DC$MMRStatus %in% c("MMRd", "MMRp")]
-
-genes <- c("CD4", "IL7R","CCL5","CCR7", "SELL", "CCL19","LAMP3","CD38", "PLAC8", "CCL21", "ACKR1", "FGF7", "VCAM1", "TXK", "CLU")
-
-bottomright <- DotPlot(object = DC, features = genes, group.by = "cl295v11SubFull",dot.scale = 3)+
+topright <- DotPlot(object = CD4_pelka, features = genes, group.by = "cl295v11SubFull",dot.scale = 3)+
   blank_theme+
   labs(y = "Cell type", x = "Probe")+
   theme(axis.text.x = element_text(angle = 45,face = "italic",vjust = 1, hjust=1),
-        legend.key.size = unit(2, 'mm'),legend.position = "top")+
+        legend.key.size = unit(2, 'mm'),legend.position = "top",legend.box = "vertical")+
   guides(size = guide_legend(title = "%\nexpressing"))+
   guides(color = guide_colorbar(title = "Expression"))
 
-merged.integrated_TLS <- merged.integrated[,merged.integrated$Manual_toplevel_pred %in% c("DC","Fibro", "Endo", "TCD4")]
+# Get only CD4+T cells
+merged.integrated_TLS <- merged.integrated[,merged.integrated$Manual_toplevel_pred %in% c("TCD4")]
 merged.integrated_TLS <- merged.integrated_TLS[,merged.integrated_TLS$Sample_type %in% c("T")]
 
 merged.integrated_TLS$niche_cell <- paste0(merged.integrated_TLS$niches," ", merged.integrated_TLS$Manual_toplevel_pred)
+merged.integrated_TLS$niche_cell<- gsub("_"," ",merged.integrated_TLS$niche_cell )
 
-topright <- DotPlot(object = merged.integrated_TLS, features = genes, group.by = "niche_cell", dot.scale = 3)+
+topmiddle <- DotPlot(object = merged.integrated_TLS, features = genes, group.by = "niche_cell", dot.scale = 3)+
   blank_theme+
   labs(y = "Cell type", x = "Probe")+
   theme(axis.text.x = element_text(angle = 45,face = "italic",vjust = 1, hjust=1),
-        legend.key.size = unit(2, 'mm'), legend.position = "top")+
+        legend.key.size = unit(2, 'mm'), legend.position = "top", legend.box = "vertical")+
   guides(size = guide_legend(title = "%\nexpressing"))+
   guides(color = guide_colorbar(title = "Expression"))
 
-topright
+topmiddle
 
-top <- plot_grid(topleft, topright,labels =  c("a", "b"), label_size = 8)
-bottom <- plot_grid(bottomright, bottomright, rel_widths = c(1.5, 1), 
-                    labels = c("c", "d"), label_size = 8)
+Figure_TLS <- plot_grid(topleft, topmiddle, topright, labels =  c("a", "b", "c"), label_size = 8, nrow = 1)
 
-Figure_TLS <- plot_grid(top,bottom, nrow = 2)
-ggsave(plot = Figure_TLS,"./Results_paper/Plots/Figure TLS.pdf", width = 170, height = 200, units = "mm")
+ggsave(plot = Figure_TLS,"./Results_paper/Plots/Figure_4A-C_LA_CD4_T_cells.pdf", width = 180, height = 70, units = "mm")
 
 # Find some genes that are highly expressed in specific FOVs
 CCL19 <- gene_fov_finder(gene = "CCL19", seurat_obj = merged.integrated)
@@ -707,3 +759,12 @@ merged.integrated_g <- qread("./Intermediate/lognorm_merged_integrated_annotated
 CCL19_g <- gene_fov_finder(gene = "CCL19", seurat_obj = merged.integrated_g)
 
 
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

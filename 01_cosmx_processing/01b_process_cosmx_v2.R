@@ -1,3 +1,21 @@
+# =============================================================================
+# 01_cosmx_processing/01b_process_cosmx_v2.R
+# Stage: 01 CosMx processing (V2 panel, slides 6-9)
+# -----------------------------------------------------------------------------
+# PURPOSE : As 01a but for the Griffith V2 probeset; analysed separately due to ~100 changed probes between panel versions.
+# INPUTS  : ./raw/10501A,120131,148191A,3461G; REF_MMR_ATLAS
+# OUTPUTS : ./Intermediate/lognorm_merged_integrated_annotated_g.qs; ./Intermediate/Combined_niche_knn_g.qs
+# FIGURES : None directly. V2 (slides 6-9) annotation and niches, merged with V1 for
+#           the all-slide composition in Fig 1B, D (01c) and Fig 3B, D (01d). QC_V2_*
+#           pages are not in the paper.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -31,10 +49,10 @@ suppressPackageStartupMessages({
 })
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_v2/functions.R") 
+source(file.path(CODE_ROOT, "R/functions.R")) 
 
 # Set a homedir for the analysis so as to not use hardcoded file paths
-setwd("/homevol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 # Set output folders
 plots <- "./Results_paper/Plots_G/"
@@ -134,7 +152,7 @@ gene_exprs <- rowMeans(merged@assays$RNA$counts)
 hist(gene_exprs, breaks = 100)
 
 # Make a plot that compares single probes to single cell gene expression
-mmr_atlas <- qread("/homevol/apattison/Data/Reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
 # Get the genes from the MMR atlas
 gene_exprs_mmr <- rowMeans(mmr_atlas@assays$RNA@counts)
@@ -475,9 +493,9 @@ bottom_row <- plot_grid(qc1_c,qc1_d,qc1_e, labels = c("c", "d", "e"),
                         rel_widths = c(1.2, 1.2, 1))
 
 Figure_s1 <- plot_grid(top_row, bottom_row, nrow = 2, rel_heights = c(1.3,1))
-ggsave(plot = Figure_s1,"./Results_paper/Plots_G/Figure S1.png", width = 170, 
+ggsave(plot = Figure_s1,"./Results_paper/Plots_G/QC_V2_counts_and_features.png", width = 170, 
        height = 170, units = "mm", dpi = 600)
-ggsave(plot = Figure_s1,"./Results_paper/Plots_G/Figure S1.pdf", width = 170, 
+ggsave(plot = Figure_s1,"./Results_paper/Plots_G/QC_V2_counts_and_features.pdf", width = 170, 
        height = 170, units = "mm")
 
 # Scale data and run PCA
@@ -548,7 +566,7 @@ bottom_row <- plot_grid( qc2_e,qc2_f, labels = c("e", "f"), label_size = 8, rel_
 
 # Save the figure
 Figure_s2 <- plot_grid(top_row, middle_row, bottom_row, nrow = 3, rel_heights = c(1,1,1),align = "hv", axis = "bt")
-ggsave(plot = Figure_s2,"./Results_paper/Plots_G/Figure S2.pdf", width = 170, height = 180, units = "mm")
+ggsave(plot = Figure_s2,"./Results_paper/Plots_G/QC_V2_clustering_by_sample.pdf", width = 170, height = 180, units = "mm")
 
 # Start doing some cell type annotations
 
@@ -619,7 +637,7 @@ qc_3_d <- DimPlot(merged, reduction="umap_harmony", group.by="MMR_pred_lowlevel"
 
 # Save the figure
 Figure_s3 <- plot_grid(qc_3_a, qc_3_b, qc_3_c, qc_3_d, labels = c("a", "b", "c", "d"), label_size = 8, align = "h", axis = "bt", nrow = 2)
-ggsave(plot = Figure_s3,"./Results_paper/Plots_G/Figure S3.pdf", width = 170, height = 170, units = "mm")
+ggsave(plot = Figure_s3,"./Results_paper/Plots_G/QC_V2_reference_annotation.pdf", width = 170, height = 170, units = "mm")
 
 # Get the celltype counts
 ct_counts <- table(merged$MMR_pred_midlevel)%>%
@@ -740,8 +758,8 @@ qc4_i <- FeaturePlot(merged, features = "VEGFA", max.cutoff = "q95", reduction =
 
 Figure_s4 <- plot_grid( qc4_a, qc4_b, qc4_c, qc4_d, qc4_e, qc4_f, qc4_g, qc4_h,qc4_i, labels = c("a", "b", "c", "d", "e", "f", "g", "h", "i"), label_size = 8, 
                         align = "hv", axis = "bt", nrow = 3)
-ggsave(plot = Figure_s4,"./Results_paper/Plots_G/Figure S4.pdf", width = 170, height = 130, units = "mm")
-ggsave(plot = Figure_s4,"./Results_paper/Plots_G/Figure S4.png", width = 170, height = 130, units = "mm", dpi = 600)
+ggsave(plot = Figure_s4,"./Results_paper/Plots_G/QC_V2_annotation_checks.pdf", width = 170, height = 130, units = "mm")
+ggsave(plot = Figure_s4,"./Results_paper/Plots_G/QC_V2_annotation_checks.png", width = 170, height = 130, units = "mm", dpi = 600)
 
 #merged <- qread("./Intermediate/lognorm_merged_integrated_annotated_g.qs")
 rownames(merged@meta.data) <- merged$Barcode
@@ -873,10 +891,10 @@ Figure_1_e <- Figure_1_e+
 
 
 # Read in some image PDFs
-#Tumour_composite <- "~/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Tumour.jpg"
-# normal_composite <- "~/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Normal.jpg"
-# tumour_cells_f <- "~/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Figure_1_cells_tumour.png"
-# normal_cells_f <- "~/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Figure_1_cells_normal.png"
+#Tumour_composite <- "./Results_paper/Extra_plots/Image_inputs/Tumour.jpg"
+# normal_composite <- "./Results_paper/Extra_plots/Image_inputs/Normal.jpg"
+# tumour_cells_f <- "./Results_paper/Extra_plots/Image_inputs/Figure_1_cells_tumour.png"
+# normal_cells_f <- "./Results_paper/Extra_plots/Image_inputs/Figure_1_cells_normal.png"
 
 # tumour_comp <- ggdraw() + 
 #   draw_image(
@@ -913,7 +931,7 @@ top <- plot_grid(left, right, rel_widths = c(1,1.1))
 bottom_right <- plot_grid(Figure_1_e, nrow = 1, labels = c("e"),label_size = 8)
 bottom <- plot_grid(bottom_right)
 Figure_1 <- plot_grid(top, bottom, nrow = 2, rel_heights = c(1.34,1))
-ggsave(plot = Figure_1,"./Results_paper/Plots_G/Figure 1.png", width = 170,
+ggsave(plot = Figure_1,"./Results_paper/Plots_G/Draft_V2_overview.png", width = 170,
        height = 170, units = "mm", dpi = 600)
 
 # Save the final object
@@ -1226,7 +1244,7 @@ Figure_s5 <- ggplot(data = nichetab, aes(x = fov, y = Niche_pct, fill = niches))
   labs(x = "FOV", y = "Niche %", fill = "Niche")+
   ggtitle("Slide/Sample")
 
-ggsave(plot = Figure_s5,"./Results_paper/Plots_G/Figure S5.pdf", width = 170, height = 180, units = "mm")
+ggsave(plot = Figure_s5,"./Results_paper/Plots_G/QC_V2_niche_checks.pdf", width = 170, height = 180, units = "mm")
 
 # Plot the niches per FOV
 nichetab <- merged@meta.data%>%
@@ -1352,7 +1370,7 @@ bottom_left <- plot_grid(tumour_c, tumour_n, Normal_c,Normal_n, labels = c("d"),
 bottom_right <- plot_grid(Figure_2_e, labels = c("e"), label_size = 8)
 bottom_row <- plot_grid(bottom_left, bottom_right, rel_widths = c(1,1))
 Figure_2 <- plot_grid(top_row,bottom_row, nrow = 2, rel_heights = c(1,1.15))
-ggsave(plot = Figure_2,"./Results_paper/Plots_G/Figure 2.png", width = 170, 
+ggsave(plot = Figure_2,"./Results_paper/Plots_G/Draft_V2_niche_overview.png", width = 170, 
        height = 140, units = "mm", dpi = 600)
 
 # Plot cell size for a supp figure
@@ -1451,7 +1469,7 @@ bottom_left <- plot_grid(tumour_c, tumour_n, Normal_c,Normal_n, labels = c("d"),
 bottom_right <- plot_grid(Figure_2_e, labels = c("e"), label_size = 8)
 bottom_row <- plot_grid(bottom_left, bottom_right, rel_widths = c(1,1))
 Figure_s0 <- plot_grid(top_row,bottom_row, nrow = 2, rel_heights = c(1,1.15))
-ggsave(plot = Figure_2,"./Results_paper/Plots_G/Figure 2.png", width = 170, 
+ggsave(plot = Figure_2,"./Results_paper/Plots_G/Draft_V2_niche_overview.png", width = 170, 
        height = 140, units = "mm", dpi = 600)
 
 
@@ -1553,7 +1571,7 @@ bottom <- plot_grid(size_cor_fig, count_vs_size_fig, labels = c("b", "c"),
                     label_size = 8, ncol = 2, rel_widths = c(1.3,1))
 figure_s_size <- plot_grid(top, bottom, nrow = 2)
 
-ggsave(plot = figure_s_size,"./Results_paper/Plots_G/Figure S_size.pdf", width = 170, 
+ggsave(plot = figure_s_size,"./Results_paper/Plots_G/QC_V2_cell_size.pdf", width = 170, 
        height = 140, units = "mm")
 
 # Make a table summarising donor characteristics 
@@ -1564,3 +1582,12 @@ donor_tab <- merged@meta.data%>%
   ungroup()%>%
   write_csv("./Results_paper/Tables/Table S2: Sample information.csv")
 
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

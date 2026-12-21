@@ -1,3 +1,20 @@
+# =============================================================================
+# 02_cosmx_qc/02c_overall_slide_view.R
+# Stage: 02 CosMx QC -- whole-slide overview
+# -----------------------------------------------------------------------------
+# PURPOSE : Load each slide and render an overall spatial view of cells/annotations per slide for inspection.
+# INPUTS  : ./raw slide folders
+# OUTPUTS : per-slide overview .qs and plots
+# FIGURES : None. Per-slide overview plots for inspection; Supp Fig S2 is drawn by
+#           02d_fov_placement_figure.R.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -34,11 +51,11 @@ suppressPackageStartupMessages({
 })
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/Functions.R") 
+source(file.path(CODE_ROOT, "R/functions.R")) 
 
 # Try clustering the highest quality sample and see how that goes
 # Read in the slide FOV info
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 slide_FOV <- read_csv("./Results_paper/Tables/Slide-FOV sample metadata.csv")
 
@@ -134,7 +151,7 @@ get_plot <- function(spatial_obj, slide, rev_y =T){
 }
 
 unique(md_all$Slide)
-outdir <- "/oldvol/apattison/Data/Spatial/raw_to_publish/SPE_objects/"
+outdir <- "./raw_to_publish/SPE_objects/"
 
 t_a <- read_slide_original(data.dir = "./raw/Run5654_Tumor_A/", slide_name = "Tumour_A_", 
                            md_all = md_all, outdir = outdir)
@@ -203,3 +220,12 @@ ggsave(plot = plt_s_3461G, filename = paste0(outdir, "/Plots/3461G.pdf"),
 ggsave(plot = plt_s_3461G, filename = paste0(outdir, "/Plots/3461G.png"), 
        width = 7, height = 7)
 
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

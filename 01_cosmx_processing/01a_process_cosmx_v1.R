@@ -1,3 +1,26 @@
+# =============================================================================
+# 01_cosmx_processing/01a_process_cosmx_v1.R
+# Stage: 01 CosMx processing (V1 panel, slides 1-5)
+# -----------------------------------------------------------------------------
+# PURPOSE : Load raw Nanostring V1 slides; remove negative/control probes, NEAT1/MALAT1; QC filter (>=50 probes, MAD>3, scDblFinder); PCA/UMAP/cluster; SingleR annotation vs MMR atlas; Harmony integration; BuildNicheAssay (k=9 spatial niches).
+# INPUTS  : ./raw/Run56xx & Run5850 slide folders; REF_MMR_ATLAS
+# OUTPUTS : ./Intermediate/lognorm_merged_integrated_annotated.qs; ./Intermediate/Combined_niche_knn_all.qs
+# FIGURES : Supp Fig S3 (marker dot plot: Plots/Supp_Figure_S3_cell_type_markers.pdf);
+#           Fig 3A (cell type % of niche, panel a of Plots/Niche_overview.pdf);
+#           Table S2 (Tables/V1 cell type markers.csv); FOV columns of Table S1
+#           (Tables/Slide-FOV sample metadata.csv). Builds the niches used in Figs 3-6
+#           (Intermediate/Combined_niche_knn_all.qs) and writes Tables/All cells
+#           metadata.csv, read by 01c, 01d and 02d. Its V1-only composition / sccomp
+#           page and the niche composition / sccomp panels are superseded by 01c
+#           (Fig 1B, D) and 01d (Fig 3B, D). QC_* pages are not in the paper.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -34,10 +57,10 @@ suppressPackageStartupMessages({
 # Try mapping spatial onto MMR UMAP with sctransform counts
 
 # Set a homedir for the analysis so as to no use hardcoded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/Functions.R") 
+source(file.path(CODE_ROOT, "R/functions.R")) 
 
 # Set output folders
 plots <- "./Results_paper/Plots/"
@@ -98,7 +121,7 @@ qsave(merged, "./Intermediate/Merged_raw_unfiltered.qs")
 gene_exprs <- rowMeans(merged@assays$RNA$counts)
 
 # Make a plot that compares single probes to single cell gene expression
-mmr_atlas <- qread("/pvol/andrew/reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
 # Get the genes from the MMR atlas
 gene_exprs_mmr <- rowMeans(mmr_atlas@assays$RNA@counts)
@@ -337,11 +360,6 @@ ggsave(plot = sil_summaries,"./Results_paper/Plots/Silhouette summaries.png",
 ggsave(plot = sil_summaries,"./Results_paper/Plots/Silhouette summaries.pdf", 
        width = 170, height = 70, units = "mm")
 
-# Possibly drop FOV 24 from 280T as it may be a normal
-# fov <- qread("/oldvol/Data/Spatial/Results_paper/analyses/single_sample_analyses/120131_280T/120131_280T_seurat_processed.qs")
-# t4 <- fov[,fov$fov == 24]
-# DimPlot(t4, group.by = "fov", label = T)
-# DimPlot(fov, group.by = "fov", label = T)
 
 # Combine the metadata from the good cells
 good_cell_md <- bind_rows(good_cells_list)%>%
@@ -475,7 +493,7 @@ top_row <- plot_grid(qc1_a, qc1_b, labels = c("a", "b"), label_size = 8, rel_wid
 bottom_row <- plot_grid(qc1_c,qc1_d,qc1_e, labels = c("c", "d", "e"), label_size = 8, align = "h", axis = "bt", nrow = 1)
 
 Figure_s1 <- plot_grid(top_row, bottom_row, nrow = 2, rel_heights = c(1.2,1))
-ggsave(plot = Figure_s1,"./Results_paper/Plots/Figure S1.pdf", width = 170, height = 170, units = "mm")
+ggsave(plot = Figure_s1,"./Results_paper/Plots/QC_V1_counts_and_features.pdf", width = 170, height = 170, units = "mm")
 
 # Scale data and run PCA
 merged <- ScaleData(merged)
@@ -551,7 +569,7 @@ bottom_row <- plot_grid( qc2_e,qc2_f, labels = c("e", "f"), label_size = 8, rel_
 
 # Save the figure
 Figure_s2 <- plot_grid(top_row, middle_row, bottom_row, nrow = 3, rel_heights = c(1,1,1),align = "hv", axis = "bt")
-ggsave(plot = Figure_s2,"./Results_paper/Plots/Figure S2.pdf", width = 170, height = 180, units = "mm")
+ggsave(plot = Figure_s2,"./Results_paper/Plots/QC_V1_clustering_by_sample.pdf", width = 170, height = 180, units = "mm")
 
 # Start doing some cell type annotations
 
@@ -623,7 +641,7 @@ qc_3_d
 
 # Save the figure
 Figure_s3 <- plot_grid(qc_3_a, qc_3_b, qc_3_c, qc_3_d, labels = c("a", "b", "c", "d"), label_size = 8, align = "h", axis = "bt", nrow = 2)
-ggsave(plot = Figure_s3,"./Results_paper/Plots/Figure S3.pdf", width = 170, height = 170, units = "mm")
+ggsave(plot = Figure_s3,"./Results_paper/Plots/QC_V1_reference_annotation.pdf", width = 170, height = 170, units = "mm")
 
 # Do celltype annotation
 # Start with the MMR atlas midlevel pred
@@ -762,7 +780,7 @@ qc4_i <- FeaturePlot(merged, features = "IGHG1", max.cutoff = "q95", reduction =
 
 Figure_s4 <- plot_grid( qc4_a, qc4_b, qc4_c, qc4_d, qc4_e, qc4_f, qc4_g, qc4_h,qc4_i, labels = c("a", "b", "c", "d", "e", "f", "g", "h", "i"), label_size = 8, 
                         align = "hv", axis = "bt", nrow = 3)
-ggsave(plot = Figure_s4,"./Results_paper/Plots/Figure S4.pdf", width = 170, height = 130, units = "mm")
+ggsave(plot = Figure_s4,"./Results_paper/Plots/QC_V1_annotation_checks.pdf", width = 170, height = 130, units = "mm")
 
 # Make a plot of the immune, epi and stromal compartments
 merged <- qread("./Intermediate/lognorm_merged_integrated_annotated.qs")
@@ -987,10 +1005,10 @@ Figure_1_e <- Figure_1_e+
         axis.text.y =element_text(size=4))
 
 # Read in some image PDFs
-Tumour_composite <- "/oldvol/apattison/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Tumour.jpg"
-normal_composite <- "/oldvol/apattison/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Normal.jpg"
-tumour_cells_f <- "/oldvol/apattison/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Figure_1_cells_tumour.png"
-normal_cells_f <- "/oldvol/apattison/Data/Spatial/Results_paper/Extra_plots/Image_inputs/Figure_1_cells_normal.png"
+Tumour_composite <- "./Results_paper/Extra_plots/Image_inputs/Tumour.jpg"
+normal_composite <- "./Results_paper/Extra_plots/Image_inputs/Normal.jpg"
+tumour_cells_f <- "./Results_paper/Extra_plots/Image_inputs/Figure_1_cells_tumour.png"
+normal_cells_f <- "./Results_paper/Extra_plots/Image_inputs/Figure_1_cells_normal.png"
 
 tumour_comp <- ggdraw() + 
   draw_image(
@@ -1130,9 +1148,9 @@ middle_left <- plot_grid(normal_cells, normal_comp, tumour_cells, tumour_comp, n
 middle_right <- plot_grid(Figure_1_e, nrow = 1, labels = c("e"),label_size = 8)
 middle <- plot_grid(middle_left,middle_right, rel_widths = c(1,1.2))
 Figure_1 <- plot_grid(top, middle, nrow = 2, rel_heights = c(1.34,1))
-ggsave(plot = Figure_1,"./Results_paper/Plots/Figure 1.png", width = 170, 
+ggsave(plot = Figure_1,"./Results_paper/Plots/Draft_V1_overview.png", width = 170, 
        height = 170, units = "mm", dpi = 600)
-ggsave(plot = Figure_1,"./Results_paper/Plots/Figure 1.pdf", width = 170, 
+ggsave(plot = Figure_1,"./Results_paper/Plots/Draft_V1_overview.pdf", width = 170, 
        height = 170, units = "mm")
 
 
@@ -1256,9 +1274,9 @@ right <- plot_grid(Figure_1_c_1, Figure_1_c_2, Figure_1_c_3, Figure_1_c_4, Figur
 top <- plot_grid(left, right, rel_widths = c(1,1.1))
 #bottom_left <- plot_grid(normal_cells, normal_comp, tumour_cells, tumour_comp, nrow = 2, labels = "c", label_size = 8)
 Figure_1 <- plot_grid(top, Figure_1_e, nrow = 2, rel_heights = c(1.34,1))
-ggsave(plot = Figure_1,"./Results_paper/Plots_G/Figure 1.png", width = 170,
+ggsave(plot = Figure_1,"./Results_paper/Plots_G/Draft_V1_overview.png", width = 170,
        height = 170, units = "mm", dpi = 600)
-ggsave(plot = Figure_1,"./Results_paper/Plots_G/Figure 1.pdf", width = 170,
+ggsave(plot = Figure_1,"./Results_paper/Plots_G/Draft_V1_overview.pdf", width = 170,
        height = 170, units = "mm")
 
 
@@ -1646,7 +1664,7 @@ Figure_s5 <- ggplot(data = nichetab, aes(x = fov, y = Niche_pct, fill = niches))
   labs(x = "FOV", y = "Niche %", fill = "Niche")+
   ggtitle("Slide/Sample")
 
-ggsave(plot = Figure_s5,"./Results_paper/Plots/Figure S5.pdf", width = 170, height = 180, units = "mm")
+ggsave(plot = Figure_s5,"./Results_paper/Plots/QC_V1_niche_checks.pdf", width = 170, height = 180, units = "mm")
 
 md_all <- bind_rows(merged_orig_all@meta.data, merged_g_all@meta.data)%>%
   mutate(Quality = ifelse(Barcode %in% niche_match$Barcode, "High", "Low"))%>%
@@ -1792,9 +1810,9 @@ bottom_left <- plot_grid(Normal_c,Normal_n,tumour_c, tumour_n, labels = c("i", "
 bottom_right <- plot_grid(Figure_2_e, labels = "d", label_size = 8)
 bottom_row <- plot_grid(bottom_left, bottom_right, rel_widths = c(1,1.2), labels = c("c"), label_size = 8, hjust = 0, vjust = -1)
 Figure_2 <- plot_grid(top_row,bottom_row, nrow = 2, rel_heights = c(1,1.15))
-ggsave(plot = Figure_2,"./Results_paper/Plots/Figure 2.png", width = 170, 
+ggsave(plot = Figure_2,"./Results_paper/Plots/Niche_overview.png", width = 170, 
        height = 140, units = "mm", dpi = 600)
-ggsave(plot = Figure_2,"./Results_paper/Plots/Figure 2.pdf", width = 170, 
+ggsave(plot = Figure_2,"./Results_paper/Plots/Niche_overview.pdf", width = 170, 
        height = 140, units = "mm")
 
 
@@ -1819,28 +1837,47 @@ Idents(merged) <- merged$Manual_toplevel_pred
 clustmarks <- FindAllMarkers(merged)
 write_csv(clustmarks, "./Results_paper/Tables/V1 cell type markers.csv")
 
+clustmarks <- read_csv("./Results_paper/Tables/V1 cell type markers.csv")
+
 Idents(merged_g) <- merged_g$Manual_toplevel_pred
 clustmarks_g <- FindAllMarkers(merged_g)
 write_csv(clustmarks_g, "./Results_paper/Tables/V2 cell type markers.csv")
 
-# Get the top 3 markers of each cluster
-top_3 <- clustmarks %>%
-  arrange(cluster, -avg_log2FC)%>%
-  group_by(cluster)%>%
-  mutate(Count = 1:n())%>%
-  ungroup()%>%
-  filter(Count <=3)
+# 1. Get the top 3 markers, but filter out duplicates
+top_3_unique <- clustmarks %>%
+  # Sort by cluster and highest fold change
+  arrange(cluster, -avg_log2FC) %>%
+  group_by(cluster) %>%
+  # Get top 3 per cluster
+  slice_head(n = 3) %>%
+  ungroup() %>%
+  # Group by GENE to find any duplicates that span multiple clusters
+  group_by(gene) %>%
+  # Keep only the row where the gene has the highest avg_log2FC
+  slice_max(order_by = avg_log2FC, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  # Re-sort by cluster so our final plot is ordered nicely
+  arrange(cluster, -avg_log2FC)
 
-marker_genes <- factor(unique(top_3$gene), levels = unique(top_3$gene))
+# 2. Convert the deduplicated genes into a named list
+marker_list <- split(top_3_unique$gene, top_3_unique$cluster)
 
-figure_s_0_c <- DotPlot(object = merged, features = marker_genes, group.by = "Manual_toplevel_pred")+
-  blank_theme+
-  labs(y = "Cell type", x = "Probe")+
-  theme(axis.text.x = element_text(angle = 45,face = "italic",vjust = 1, hjust=1),
-        legend.key.size = unit(4, 'mm'))+
-  guides(size = guide_legend(title = "%\nexpressed"))+
-  guides(color = guide_colorbar(title = "Expression"))+
-  scale_colour_gradient(low = "blue", high = "orange")
+# 3. Plot using the named list
+figure_s_0_c <- DotPlot(object = merged, features = marker_list, group.by = "Manual_toplevel_pred") +
+  blank_theme +
+  labs(y = "Cell type", x = "Probe") +
+  theme(
+    axis.text.x = element_text(angle = 45, face = "italic", vjust = 1, hjust = 1),
+    legend.key.size = unit(4, 'mm'),legend.position = "bottom",
+    strip.text.x = element_text(size = 9, face = "bold", angle = 45, vjust = 1, hjust = 1) 
+  ) +
+  guides(size = guide_legend(title = "%\nexpressed")) +
+  guides(color = guide_colorbar(title = "Expression"))
+
+figure_s_0_c
+
+ggsave(plot = figure_s_0_c,"./Results_paper/Plots/Supp_Figure_S3_cell_type_markers.pdf", width = 200, 
+       height = 140, units = "mm")
 
 # Add on some extra metadata before saving
 md_all <- merged@meta.data%>%
@@ -1880,7 +1917,7 @@ bottom_left <- plot_grid(tumour_c, tumour_n, Normal_c,Normal_n, labels = c("d"),
 bottom_right <- plot_grid(Figure_2_e, labels = c("e"), label_size = 8)
 bottom_row <- plot_grid(bottom_left, bottom_right, rel_widths = c(1,1))
 Figure_s0 <- plot_grid(top_row,bottom_row, nrow = 2, rel_heights = c(1,1.15))
-ggsave(plot = Figure_2,"./Results_paper/Plots/Figure 2.png", width = 170, 
+ggsave(plot = Figure_2,"./Results_paper/Plots/Niche_overview.png", width = 170, 
        height = 140, units = "mm", dpi = 600)
 
 # Neutrophil story
@@ -2135,4 +2172,14 @@ top_left <- plot_grid(table_grob, Figure_s6_a, ncol = 1, label_size = 8, labels 
 top <- plot_grid(top_left, Figure_s6_b, labels = c("", "c"), label_size = 8, rel_widths = c(0.8,1.1))
 bottom <- plot_grid(Figure_s6_c, Figure_s6_d, labels = c("d", "e"), label_size = 8, rel_widths = c(1.2,0.9))
 figure_s_6 <- plot_grid(top, bottom, nrow = 2)
-ggsave(plot = figure_s_6,"./Results_paper/Plots/Figure S6.pdf", width = 170, height = 170, units = "mm")
+ggsave(plot = figure_s_6,"./Results_paper/Plots/QC_V1_V2_probe_and_cell_size.pdf", width = 170, height = 170, units = "mm")
+
+
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

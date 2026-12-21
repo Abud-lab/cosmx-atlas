@@ -1,3 +1,19 @@
+# =============================================================================
+# 10_shiny_app/make_shiny_app_inputs.R
+# Stage: 10 Shiny app -- build inputs
+# -----------------------------------------------------------------------------
+# PURPOSE : Generate the cached per-FOV objects and metadata the Shiny app serves.
+# INPUTS  : ./raw slide folders; ./Intermediate integrated objects
+# OUTPUTS : cached_fovs/*.qs; slide-FOV metadata
+# FIGURES : None (builds the app's FOV cache).
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 suppressPackageStartupMessages({
   library(Seurat)
   library(tidyverse)
@@ -26,10 +42,10 @@ suppressPackageStartupMessages({
 options(future.globals.maxSize = 8000 * 1024^2)
 
 # Source the R functions I have created
-source("~/Code/Spatial/Paper_code_V3/Functions.R")
+source(file.path(CODE_ROOT, "R/functions.R"))
 
 # Set a homedir for the analysis so as to not use hard coded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 outdir <- "./Results/cached_fovs/"
 
@@ -87,7 +103,11 @@ for(i in 1:length(slides_list)){
 }
 
 
-
-
-
-
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()

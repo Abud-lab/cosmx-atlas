@@ -1,3 +1,20 @@
+# =============================================================================
+# 10_shiny_app/app.R
+# Stage: 10 Shiny app -- interactive atlas
+# -----------------------------------------------------------------------------
+# PURPOSE : R/Shiny application to interactively browse the spatial atlas (cells, niches, gene expression on FOVs). Public instance linked in the paper.
+# INPUTS  : cached FOV .qs + metadata (SHINY_CACHE_DIR)
+# OUTPUTS : interactive web app
+# FIGURES : Web resource (not a static figure); FOV images in Figs 1C, 3C, 4D, 5A,
+#           5D and 6A were exported from it.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 # Secure shiny login
 library(shinymanager)
 library(qs)
@@ -10,9 +27,29 @@ library(shinyWidgets)
 library(shiny)
 library(DT)
 
-toplevel_dir <- "/pvol/shiny_data/cached_fovs_smaller/"
+# ToDo just have a list of cell types so it doesn't change each time you refresh the object
+# Have an option to just highlight one cell type
 
-donor_stats <- read_csv("/pvol/shiny_data/Slide-FOV sample metadata.csv")
+
+# sudo chown -R shiny:shiny ./Results/cached_fovs_shiny/
+
+# sudo less /var/log/shiny-server/cosmxos-shiny-20230907-052736-39275.log 
+
+addResourcePath(prefix = 'pics', directoryPath = SHINY_ASSET_DIR)
+
+# PNGs converted to JPGs for Griffith
+# for i in *.png ; do convert "$i" "${i%.*}.jpg" ; done
+
+# Login credentials are not kept in the code. If a credentials file exists
+# (columns user, password, admin; path from COSMX_APP_CREDENTIALS, default
+# credentials.csv next to this script, git-ignored) the app asks for a login;
+# without it the app is open.
+cred_file <- Sys.getenv("COSMX_APP_CREDENTIALS", "credentials.csv")
+credentials <- if (file.exists(cred_file)) read.csv(cred_file, stringsAsFactors = FALSE) else NULL
+
+toplevel_dir <- paste0(SHINY_CACHE_DIR, "cached_fovs_smaller/")
+
+donor_stats <- read_csv(paste0(SHINY_CACHE_DIR, "Slide-FOV sample metadata.csv"))
 
 # List the samples
 #slides <- list.files(toplevel_dir)
@@ -25,11 +62,11 @@ names(slides) <- c("Slide 1 (Tumour A)", "Slide 2 (Tumour B)", "Slide 3 (Normal 
 
 
 cell_types <- c("Epi", "Plasma", "Fibro", "Peri", "Macro", "Granulo", "TCD4", "SmoothMuscle", "Endo",
-                "B", "DC", "ILC", "Schwann", "Mast", "Mono", "TCD8", "NK", "TZBTB16", "Tgd","QC_fail")
+                "B", "DC", "ILC", "Schwann", "Mast", "Mono", "TCD8", "NK", "TZBTB16", "Tgd","QC_fail", "Other")
 
 colors <- c("#DEA0FD", "green", "#f99379", "yellowgreen","#654522" ,"#dcd300", "#fdbf6f", "#b2df8a" ,"#CC79A7","#cab2d6",
             "#6a3d9a", "#1f78b4", "#85660D", "#2b3d26","#D55E00", "#a6cee3","darkblue","lightpink", "#1C7F93",
-            "grey")
+            "grey", "#636363")
 
 mycols <- setNames(colors, cell_types)
 
@@ -63,10 +100,8 @@ overlay_columns <- c("niches",
                      "HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION",
                      "HALLMARK_INTERFERON_GAMMA_RESPONSE",
                      "GOBP_ANTIGEN_PROCESSING_AND_PRESENTATION_OF_EXOGENOUS_PEPTIDE_ANTIGEN_VIA_MHC_CLASS_II",
-                     "Adult_stem_vs_Adult_Enterocyte_up",
-                     "Adult_stem_vs_Adult_Enterocyte_down",
-                     "Second_trim_Enterocyte_vs_Adult_Enterocyte_up",
-                     "Second_trim_Enterocyte_vs_Adult_Enterocyte_down",
+                     "Stem_up",
+                     "Stem_down",
                      "GOBP_NEUTROPHIL_CHEMOTAXIS",
                      "HALLMARK_G2M_CHECKPOINT"
                      )
@@ -159,19 +194,21 @@ ui <- fluidPage(
   )
 )
 
-#Secure the app with shinymanager
-ui <- secure_app(ui)
+#Secure the app with shinymanager when credentials are provided
+if (!is.null(credentials)) ui <- secure_app(ui)
 
 # Shiny server (does the calculations for things that get displayed in the ui) ----
 server <- function(input, output, session) {
   
   #check_credentials returns a function to authenticate users
-  res_auth <- secure_server(
-    check_credentials = check_credentials(credentials)
-  )
-  output$auth_output <- renderPrint({
-    reactiveValuesToList(res_auth)
-  })
+  if (!is.null(credentials)) {
+    res_auth <- secure_server(
+      check_credentials = check_credentials(credentials)
+    )
+    output$auth_output <- renderPrint({
+      reactiveValuesToList(res_auth)
+    })
+  }
   
   # Get a lsit of possible FOVs
   get_FOV <- reactive({
@@ -316,12 +353,18 @@ server <- function(input, output, session) {
     
     cells_plot <- colnames(read_FOV())[read_FOV()$Manual_toplevel_pred %in% input$cell_types] 
     
+    FOV <- read_FOV()
+    
+    FOV$Manual_toplevel_pred <- replace(FOV$Manual_toplevel_pred, 
+                                               !FOV$Manual_toplevel_pred %in% input$cell_types,
+                                               "Other")
+    
     # Plot the FOV
-    plt <- ImageDimPlot(read_FOV(), fov = "zoom1", 
+    plt <- ImageDimPlot(FOV, fov = "zoom1", 
                         cols = mycols,
                         group.by = "Manual_toplevel_pred", 
                         boundaries = "segmentation",
-                        cells = cells_plot, 
+                        #cells = cells_plot, 
                         molecules = input$mols,
                         mols.size = 0.2, 
                         border.color = "black",
@@ -410,7 +453,7 @@ server <- function(input, output, session) {
     req(input$slide)
     req(input$FOV)
     
-    outfile <<- list.files (paste0("/oldvol/shiny/composite/", input$slide, "/CellComposite/"), full.names = T)
+    outfile <<- list.files (paste0(SHINY_COMPOSITE_DIR, input$slide, "/CellComposite/"), full.names = T)
     
     fov <- gsub(".*F0|_composite_autocontrast", "", outfile)
     fov <- gsub("^0|\\.jpg", "", fov)
@@ -572,7 +615,7 @@ server <- function(input, output, session) {
       req(input$slide)
       req(input$FOV)
       
-      outfile <- list.files (paste0("/oldvol/shiny/composite/", input$slide, "/CellComposite/"), full.names = T)
+      outfile <- list.files (paste0(SHINY_COMPOSITE_DIR, input$slide, "/CellComposite/"), full.names = T)
       
       fov <- gsub(".*F0|_composite_autocontrast", "", outfile)
       fov <- gsub("^0|\\.jpg", "", fov)

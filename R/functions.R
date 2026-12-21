@@ -543,6 +543,35 @@ grab_nichecounts <- function(nanostring_object, slide_name, md_all, k_param){
   
 }
 
+# Function to run GSEA for a contrast (Updated with weights and blocking)
+run_GSEA_all <- function(contrast, y, design, pseudobulk_dir, indexed, block = NULL, correlation = NULL, cont.matrix = NULL){
+  
+  if(!is.null(cont.matrix)){
+    cont = cont.matrix[,contrast]
+  } else {
+    cont = contrast
+  }
+  
+  # camera automatically extracts weights if 'y' is an EList object.
+  # We must explicitly pass the block and correlation.
+  camera_result <- camera(y = y, index = indexed, design = design, contrast = cont,
+                          block = block, correlation = correlation) %>%
+    rownames_to_column("Gene set") %>%
+    dplyr::select(`Gene set`,"NGenes" , "Direction", "PValue", "FDR") %>%
+    filter(FDR <= 0.05) %>%
+    mutate(Contrast = contrast)
+  
+  fry_result <- fry(y = y, index = indexed, design = design, contrast = cont,
+                    block = block, correlation = correlation) %>%
+    rownames_to_column("Gene set") %>%
+    dplyr::select(`Gene set`,"NGenes" , "Direction", "PValue", "FDR") %>%
+    filter(FDR <= 0.05) %>%
+    mutate(Contrast = contrast)
+  
+  write_csv(camera_result, paste0(pseudobulk_dir,"gsea/camera/", contrast,".csv"))
+  write_csv(fry_result, paste0(pseudobulk_dir,"gsea/fry/", contrast,".csv"))
+}
+
 # Function to run GSEA for a contrast
 run_GSEA <- function(contrast , collection, rnaseq, v, design, cont.matrix, pseudobulk_dir){
   
@@ -1113,4 +1142,56 @@ gsea_plot <- function(gsea_table, top_n, title, xlab = "Hallmark gene set"){
     labs(title = title, x = xlab, y = expression('-log'[10]*' FDR'),
          fill = "Direction\n")
   
+}
+
+# Plot a specific gene against log2_granulo for a single cell type, annotated with limma stats
+plot_gene_vs_granulo_single <- function(cpm, gene, cell_type_interest, bulk_anno, toptables_compiled, outdir) {
+  
+  system(paste0("mkdir -p ", outdir))
+  
+  # 1. Extract limma stats for the specific gene and cell type
+  limma_stats <- toptables_compiled %>%
+    filter(SYMBOL == gene, cell_type == cell_type_interest)
+  
+  # Determine subtitle based on whether stats exist
+  if(nrow(limma_stats) > 0) {
+    stats_subtitle <- paste0("logFC: ", round(limma_stats$logFC[1], 2), 
+                             " | FDR: ", signif(limma_stats$adj.P.Val[1], 2))
+  } else {
+    stats_subtitle <- "No differential expression stats available"
+  }
+  
+  # 2. Extract expression and merge with metadata
+  plot_data <- cpm[gene, , drop = FALSE] %>%
+    data.frame(check.names = FALSE) %>%
+    t() %>%
+    data.frame() %>%
+    rownames_to_column("Sample_cell") %>%
+    dplyr::rename(CPM = 2) %>%
+    left_join(bulk_anno, by = "Sample_cell") %>%
+    # Filter down to just the single cell type requested
+    filter(Manual_toplevel_pred == cell_type_interest)
+  
+  # 3. Generate the plot
+  plt <- ggplot(data = plot_data, aes(x = log2_granulo, y = CPM, color = Manual_toplevel_pred)) +
+    geom_point(alpha = 0.7, size = 2) +
+    geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed", linewidth = 0.5) +
+    scale_color_manual(values = cell_type_colors) +
+    blank_theme +
+    theme(
+      legend.position = "none"
+    ) +
+    labs(
+      x = expression('Log'[2]*' granulocyte proportion'),
+      y = expression('Log'[2]*' CPM'),
+      # bquote italicizes the gene variable while evaluating it alongside standard text
+      title = bquote(italic(.(gene)) ~ "expression vs granulocyte infiltration in" ~ .(cell_type_interest)),
+      subtitle = stats_subtitle
+    )
+  
+  # Save the plot
+  save_path <- paste0(outdir, "/", gene, "_vs_log2_granulo_", cell_type_interest, ".pdf")
+  ggsave(filename = save_path, plot = plt, width = 50, height = 50, units = "mm")
+  
+  print(plt)
 }

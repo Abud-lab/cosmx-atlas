@@ -1,3 +1,21 @@
+# =============================================================================
+# 03_cosmx_differential_expression/03a_tumour_vs_normal_pseudobulk.R
+# Stage: 03 CosMx differential expression -- tumour vs normal
+# -----------------------------------------------------------------------------
+# PURPOSE : Pseudobulk (sum raw counts per sample/slide/cell type, drop groups <15 cells); limma-voom tumour vs normal per cell type with slide batch via duplicateCorrelation. Focus on epithelial cells.
+# INPUTS  : ./Intermediate/lognorm_merged_integrated_annotated.qs; REF_MMR_ATLAS
+# OUTPUTS : pseudobulk DE tables; EC volcano plots
+# FIGURES : Table S3 (Compiled_toptables_significant_genes.csv). The CosMx epithelial
+#           toptable is read by 04a for Fig 2A, C, D, E. The volcano grid pages are
+#           not in the paper.
+# -----------------------------------------------------------------------------
+# NOTE: figure and table numbers are the final Cancer Research numbering;
+#       README.md maps every figure panel and table to its script.
+# =============================================================================
+
+# Load shared path configuration (expects working dir = repo root on first run)
+if (!exists("PROJECT_ROOT")) source("config.R")
+
 library(Seurat)
 library(tidyverse)
 library(qs)
@@ -24,12 +42,12 @@ library(cowplot)
 # What to do here:
 #https://support.bioconductor.org/p/125489/#125602
 # Set a homedir for the analysis so as to no use hardcoded file paths
-setwd("/oldvol/apattison/Data/Spatial")
+setwd(PROJECT_ROOT)
 
 merged <- qread("./Intermediate/lognorm_merged_integrated_annotated.qs")
 
 # Source the R functions I have created and plot themes/colours
-source("~/Code/Spatial/Paper_code_v2/functions.R")
+source(file.path(CODE_ROOT, "R/functions.R"))
 
 # Set the output dir
 pseudobulk_dir <- "./Results_paper/analyses/Pseudobulk_T_vs_N_HQ/"
@@ -286,8 +304,8 @@ system(paste0("rm -r ",pseudobulk_dir, "/glimma/*/*_files"))
 all_toptables <- list.files(paste0(pseudobulk_dir, "toptables/"), full.names = T)
 
 # Read in the high ambient RNA genes
-#high_ambient <- read_csv("/homevol/apattison/Data/Spatial/Results/Tables/High_ambient_RNA_genes.csv")
-de_ambient <- read_csv("/homevol/apattison/Data/Spatial/Results/Tables/T_vs_N_ambient_DE.csv")
+#high_ambient <- read_csv("./Results/Tables/High_ambient_RNA_genes.csv")
+de_ambient <- read_csv("./Results/Tables/T_vs_N_ambient_DE.csv")
 
 VOL <- paste0(pseudobulk_dir, "Volcano_plots/")
 system(paste0("mkdir -p ", VOL))
@@ -356,14 +374,14 @@ quiet <- function(x) {
 
 # Read in the hallmark gene set
 # Gene set collections
-gsea_gmt_dir <- "~/Data/Reference/msigdb/msigdb_v2023.1.Hs_GMTs/"
+gsea_gmt_dir <- MSIGDB_DIR
 collections <- list.files(gsea_gmt_dir, full.names = T,pattern = "*.symbols.gmt")
 # Keep only some collections
 keep <- c(5,1,20, 28,31,9,16)
 #keep <- c(31)
 collections <- collections[keep]
 # Add on my fetal signature
-collections <- c(collections,"~/Data/Reference/msigdb/msigdb_v2023.1.Hs_GMTs/Fetal_gene_sigs.gmt")
+collections <- c(collections,file.path(MSIGDB_DIR, "Stem_fetal_gene_sigs.gmt"))
 
 # Make a directory
 system(paste0("mkdir -p ", pseudobulk_dir,"gsea/camera/"))
@@ -518,34 +536,15 @@ T_vs_N_V2_vol
 T_vs_N_MMR_vol <- volcano_plot(T_vs_N_MMR, title = "T vs N (MMR atlas)", top_n = 10)
 T_vs_N_MMR_vol
 
-# Make some GSEA plos of tumour stem cell expression
-T_vs_N_MMR_GSEA <- read_csv("./Results_paper/analyses/MMR_atlas_T_vs_N/Compiled_significant_gene_sets_camera.csv")
-
-T_vs_N_MMR_fetal_GSEA <- T_vs_N_MMR_GSEA%>%
-  filter(grepl("Fetal_gene_sigs", contrast))%>%
-  filter(cell_type == "Epi")
-
-T_vs_N_MMR_HALLMARK_GSEA <- T_vs_N_MMR_GSEA%>%
-  filter(grepl("HALLMARK", `Gene set`))%>%
-  filter(cell_type == "Epi")
-
-gsea_plot_fetal <- gsea_plot(T_vs_N_MMR_fetal_GSEA, top_n = 4, title = "T vs N MMR atlas", xlab = "Stem gene set")
-gsea_plot_hallmark <- gsea_plot(T_vs_N_MMR_HALLMARK_GSEA, top_n = 20, title = "T vs N MMR atlas")
-
 mmr_p_vs_d <- read_csv("./Results_paper/analyses/MMR_atlas_T_split_vs_N/Compiled_toptables_significant_genes.csv")%>%
   filter(grepl("-MMRp_Epi",contrast))
 
-mmr_p_vs_d_gsea <- read_csv("./Results_paper/analyses/MMR_atlas_T_split_vs_N/Compiled_significant_gene_sets_camera.csv")%>%
-  filter(grepl("-MMRp",contrast))
-
-mmr_p_vs_d_vol <- volcano_plot(mmr_p_vs_d, title = "MMRd vs MMRp (MMR atlas)", top_n = 20)
-
 # Check the expression of some stem cell genes in the MMR atlas
-mmr_atlas <- qread("/pvol/andrew/reference/GSE178341_lognorm_annotated.qs")
+mmr_atlas <- qread(REF_MMR_ATLAS)
 
-stem_genes <- GSA.read.gmt("/pvol/andrew/reference/msigdb/msigdb_v2023.1.Hs_GMTs/Fetal_gene_sigs.gmt")
+stem_genes <- GSA.read.gmt(file.path(MSIGDB_DIR, "Stem_fetal_gene_sigs.gmt"))
 
-stem_genes$genesets
+table(stem_genes$genesets)
 stem_genes$geneset.names
 
 T_vs_N_MMR_genes_stem <- unlist(stem_genes$genesets)%>%
@@ -558,7 +557,6 @@ T_vs_N_MMR_stem <- T_vs_N_MMR%>%
   arrange(-t)
 
 # Add some selected known stem cell genes that don't rank as highly but are still there
-
 genes <- T_vs_N_MMR_stem$SYMBOL[1:30]
 
 mmr_atlas_epi <- mmr_atlas[,mmr_atlas$clMidwayPr == "Epi"]
@@ -603,7 +601,7 @@ bottom_row <- plot_grid(gene_numbers, gene_numbers, nrow = 1, rel_widths = c(1.5
                         label_size = 8)
 all_t_vs_n <- plot_grid(top_row, middle_row, bottom_row, nrow = 3)
 
-ggsave(plot = all_t_vs_n,"./Results_paper/Plots/Figure 3 T vs N.pdf", width = 170, height = 200, units = "mm")
+ggsave(plot = all_t_vs_n,"./Results_paper/Plots/Draft_T_vs_N_volcanoes.pdf", width = 170, height = 200, units = "mm")
 
 # Make a plot of the DE genes for each cell type for T vs N for CosMx V1
 all_t_vs_n <- list.files("./Results_paper/analyses/Pseudobulk_T_vs_N_HQ/toptables/", full.names = T)
@@ -625,7 +623,7 @@ for(i in 1:length(all_t_vs_n)){
 }
 
 grd <- plot_grid(plotlist = plotlist, ncol = 3,labels = letters[1:length(plotlist)], label_size = 8)
-ggsave(plot = grd,"./Results_paper/Plots/Figure S14.pdf", width = 170, height = 400, units = "mm")
+ggsave(plot = grd,"./Results_paper/Plots/Draft_T_vs_N_volcano_grid_1.pdf", width = 170, height = 400, units = "mm")
 
 # Make a plot of the DE genes for each cell type for T vs N
 all_mmr_t_vs_n <- list.files("./Results_paper/analyses/MMR_atlas_T_vs_N/toptables/", full.names = T)
@@ -646,7 +644,7 @@ for(i in 1:length(all_mmr_t_vs_n)){
 }
 
 grd <- plot_grid(plotlist = plotlist, ncol = 3,labels = letters[1:length(plotlist)], label_size = 8)
-ggsave(plot = grd,"./Results_paper/Plots/Figure S15.pdf", width = 170, height = 400, units = "mm")
+ggsave(plot = grd,"./Results_paper/Plots/Draft_T_vs_N_volcano_grid_2.pdf", width = 170, height = 400, units = "mm")
 
 # Make a plot of the DE genes for each cell type for mmrp vs d
 all_mmr_t_vs_n <- list.files("./Results_paper/analyses/MMR_atlas_T_split_vs_N/toptables/", full.names = T)
@@ -667,7 +665,7 @@ for(i in 1:length(all_mmr_t_vs_n)){
 }
 
 grd <- plot_grid(plotlist = plotlist, ncol = 3,labels = letters[1:length(plotlist)], label_size = 8)
-ggsave(plot = grd,"./Results_paper/Plots/Figure S16.pdf", width = 170, height = 400, units = "mm")
+ggsave(plot = grd,"./Results_paper/Plots/Draft_T_vs_N_volcano_grid_3.pdf", width = 170, height = 400, units = "mm")
 
 # Make a plot of the DE genes for each cell type for TLS high vs low
 all_TLS <- list.files("./Results_paper/analyses/MMR_atlas_TLS/toptables/", full.names = T)
@@ -690,7 +688,7 @@ for(i in 1:length(all_TLS)){
 }
 
 grd <- plot_grid(plotlist = plotlist, ncol = 3,labels = letters[1:length(plotlist)], label_size = 8)
-ggsave(plot = grd,"./Results_paper/Plots/Figure S TLS.pdf", width = 170, height = 400, units = "mm")
+ggsave(plot = grd,"./Results_paper/Plots/Draft_LA_niche_volcano_grid.pdf", width = 170, height = 400, units = "mm")
 
 # Make a plot of the DE genes for each cell type for granulo high vs low
 all_neu <- list.files("./Results_paper/analyses/MMR_atlas_Neu/toptables/", full.names = T)
@@ -711,8 +709,14 @@ for(i in 1:length(all_neu)){
 }
 
 grd <- plot_grid(plotlist = plotlist, ncol = 3,labels = letters[1:length(plotlist)], label_size = 8)
-ggsave(plot = grd,"./Results_paper/Plots/Figure S Neu.pdf", width = 170, height = 400, units = "mm")
+ggsave(plot = grd,"./Results_paper/Plots/Draft_granulocyte_niche_volcano_grid.pdf", width = 170, height = 400, units = "mm")
 
 
-
-
+# ---- Session information for reproducibility (auto-appended) ----
+local({
+  dir.create("session_info", showWarnings = FALSE)
+  writeLines(capture.output(sessionInfo()),
+             file.path("session_info",
+                       format(Sys.time(), "sessionInfo_%Y%m%d_%H%M%S.txt")))
+})
+sessionInfo()
